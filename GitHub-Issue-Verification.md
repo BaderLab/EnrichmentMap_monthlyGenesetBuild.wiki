@@ -17,7 +17,7 @@ Work is on [`feature/reena-bugfixes`](https://github.com/BaderLab/EnrichmentMap_
 | **Still reproducible** | The bug occurs on the PR branch |
 | **Blocked** | The comparison couldn't run (reason and failed run recorded) |
 
-Where the only evidence is a unit test or code inspection, the issue's section says exactly what that proves.
+Where the only evidence is a unit test or code inspection, the issue's section says exactly what that proves. The full procedure is in [How verification works](#how-verification-works).
 
 **Issues in scope**
 - **#23–#53** were opened by [`rmobmina`](https://github.com/rmobmina). Their titles carry the BCB430 numbering ("BCB430 #1"–"#31"). The account ID behind the local GitHub credential resolves to that login, which also authored PR #54.
@@ -25,6 +25,59 @@ Where the only evidence is a unit test or code inspection, the issue's section s
 - Issues #1–#21 predate the project and are out of scope.
 
 Evidence links point at a fixed commit, so they don't change later. Evidence for #23–#53 is at [`fd8bdc0`](https://github.com/BaderLab/EnrichmentMap_monthlyGenesetBuild/commit/fd8bdc0); each section names its evidence type: real-input Docker run, controlled fixture, unit test or code inspection.
+
+## How verification works
+
+Every verdict below comes from the same procedure. The aim is to show that the bug really happens on the old code, that the PR's fix makes it go away, and that the fix doesn't break the normal, successful case.
+
+**1. Write down what "fixed" means before running anything.** Each issue section starts with *Original symptom and pass criteria*, taken from the issue's own "Expected behaviour" or "Tasks". For example, #23 passes only if an incomplete build exits non-zero, publishes nothing and leaves `current_release` alone.
+
+**2. Run the old code and the fixed code side by side.**
+- Every check runs twice: once on `master` (`11c38c7`, the affected revision) and once on the PR branch.
+- Only the code revision changes between the two runs. The inputs, Docker image, settings and test harness are identical.
+- Each revision's code is taken straight from git (`git archive <sha>`) and run **unchanged**. The bug or fix is never copied into a test by hand.
+- Odd run numbers are master, even ones are the PR (SB-01 vs SB-02, UF-05 vs UF-06, …).
+
+**3. Make the failure happen on purpose, in a controlled environment.** Most of these bugs only show up when something goes wrong: a download fails, UniProt hangs, a release is half-built, a certificate is bad. Waiting for that to happen in production isn't practical, and testing it there would risk the real release site. So each test builds a small fake world where exactly that failure happens, every time:
+
+| Test group | What is real | What is faked, and the failure it injects |
+|---|---|---|
+| Build sandbox (SB) | The whole `create_genesets_release.sh`, run in the real build image | The internet is a local file tree, which can return a 404 (Panther) or a page with no matching file (WikiPathways). Java steps can be made to fail (NCI, KEGG, Woodchuck conversion). Publishing goes to a scratch folder. |
+| Cron / summaries (FX) | The real cron, summaries and stats scripts | docker, curl and perl are stand-ins that can be told to fail. README folders are scratch copies. Slack only writes to a log. |
+| UniProt (UF) | Each revision's GenesetTools Java, compiled from source | A fake HTTPS `rest.uniprot.org` that can answer normally, stay "RUNNING" forever, hang, return HTTP 500 or return an error status. It records every request, which is how batching (#38) and taxId (#41) are checked. |
+| Summary report (RM) | Each revision's `Geneset_tracking.Rmd`, rendered in the production R 4.1.2 image (and R 4.4.2 for #44) | A fake `download.baderlab.org` with good releases, a partial newest release, a log that returns 404, no server at all, or an untrusted certificate. |
+| Login (LG) | Each revision's BioCyc/DrugBank download functions | A fake curl that records which login would be sent. The login files contain `FAKEUSER:FAKEPASS`. |
+| Entrypoint (EP) | The real build image, starting up through each revision's `docker-entrypoint.sh` | The Java source, with a compile error added on purpose. |
+
+Every container runs with **no network access**, fake credentials and scratch output, so production, the public download site and live Slack can't be reached.
+
+**4. Also run the normal, successful case.** A fix that stops bad output could also stop good output. So wherever that's possible, there is a matching success run on both revisions, and it must still work on the PR:
+- complete build still publishes: SB-03 / SB-04;
+- every README still updated: FX-03 / FX-04;
+- "Finished" still posted: FX-07 / FX-08 and FX-11 / FX-12;
+- full translation still completes: UF-01..04;
+- the report still renders on a complete site: RM-07 / RM-08;
+- a trusted certificate still works: RM-02.
+
+**5. Compare the results and record them.**
+- Each run saves its exit code, logs, a file listing before and after, and what the fake services received.
+- Each issue's *Before-and-after evidence* quotes the deciding lines from these files and links them at a fixed commit.
+- Each row in the [run registry](#run-registry-2353) gives the exact SHA, image, UTC start and finish, exit status and full command, so any run can be repeated.
+- Real logins found in old code are redacted before anything is saved. Host paths are replaced by placeholders.
+
+**6. Assign the verdict.**
+- **Verified fixed:** the symptom appears on master, it is absent on the PR with identical inputs, and the success case still works.
+- **Partially verified:** only part of it could be shown. Either master's bug couldn't be reproduced on its own because an earlier bug stops master first (#45, #49, #50), or part of the fix depends on something a fixture can't test (live UniProt mapping for #41, a maintainer decision for #25 and #53).
+- **Still reproducible:** the PR branch still has the bug (#22).
+- **Blocked:** the comparison couldn't be run.
+
+**What this proves, and what it doesn't.**
+- A controlled fixture proves how the code *behaves*: whether it stops, its exit codes, what gets published or skipped, and what requests it sends.
+- It does **not** prove anything that depends on real outside services: live UniProt translation and mapping quality, the real download site's certificate, or a production run. Those are listed under each issue's remaining gaps.
+- #22 is the exception: it used real GO input files, pinned to one release, in the production Docker entry point.
+- #53 is documentation, so it was checked by reading the README against the repository, not by running anything.
+
+The scripts that run each test group are in [`pipeline/scripts/issue_verification/`](https://github.com/BaderLab/EnrichmentMap_monthlyGenesetBuild/tree/fd8bdc0/pipeline/scripts/issue_verification), with a summary in the [evidence README](https://github.com/BaderLab/EnrichmentMap_monthlyGenesetBuild/blob/fd8bdc0/pipeline/results/issue_verification/README.md).
 
 ## Index
 
