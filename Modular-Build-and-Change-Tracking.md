@@ -1,5 +1,12 @@
 # Modular Build and Change Tracking
 
+> **Note (30 Nov 2026).** This page is the 18 Nov snapshot and is kept as it was written. Several points were re-checked since:
+> * **GO parity.** "21,466 / 21,466 identical" is for GO release 2026-08-05. On the 30 Nov live inputs the legacy Java tool, run in Docker, and `go_build.py` agree on all 43,406 sets (21,182 no-IEA): [Build Walkthrough](Build-Walkthrough).
+> * **"legacy" in the mapping benchmark below** was a Python re-implementation of the UniProt calls, not the Java tool. The re-run with the real Java tool (master and branch) is on [Mapping Benchmark](Mapping-Benchmark).
+> * **Section 4 (cross-species).** The results are in: Ensembl Compara 116 covers 90.8% / 88.5% of human protein-coding genes for mouse / rat vs 85.6% / 78.4% for HomoloGene.
+> * **Issue #22** was re-tested with the Java tool on live data, which found that 37 / 4 BP terms leave GOALL with `go-basic.obo`: [GO Investigation](GO-Investigation).
+> * The legacy script is now 2,277 lines.
+
 *Status as of 18 November 2026. Code lives in [`pipeline/`](https://github.com/BaderLab/EnrichmentMap_monthlyGenesetBuild/tree/feature/reena-bugfixes/pipeline) on the `feature/reena-bugfixes` branch.*
 
 This page covers the new Snakemake workflow that runs next to the legacy monthly build (`GeneSetTools/create_genesets_release.sh`), and what it shows about how the gene sets have changed since 2021.
